@@ -1,0 +1,911 @@
+--[[
+    Pear Bootstrapper v2
+]]
+-- LocalScript в StarterGui
+
+print("loading")
+
+local player = game.Players.LocalPlayer
+local gui = player:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "PearCrackedUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = gui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 200, 0, 55)
+frame.AnchorPoint = Vector2.new(1, 1)
+frame.Position = UDim2.new(1, -20, 1, -20)
+frame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+frame.BackgroundTransparency = 0.1
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = frame
+
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 1.5
+stroke.Color = Color3.fromRGB(80, 80, 120)
+stroke.Transparency = 0.2
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Parent = frame
+
+local gradient = Instance.new("UIGradient")
+gradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 30, 60)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 10, 20))
+})
+gradient.Rotation = 45
+gradient.Parent = frame
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, -20, 1, -10)
+label.Position = UDim2.new(0, 10, 0, 5)
+label.BackgroundTransparency = 1
+label.Text = "Pear\nCracked By Vikim"
+label.TextColor3 = Color3.fromRGB(220, 220, 255)
+label.Font = Enum.Font.GothamSemibold
+label.TextSize = 17
+label.TextXAlignment = Enum.TextXAlignment.Center
+label.TextYAlignment = Enum.TextYAlignment.Center
+label.Parent = frame
+
+local shadow = Instance.new("ImageLabel")
+shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+shadow.Position = UDim2.new(0.5, 0, 0.5, 4)
+shadow.Size = UDim2.new(1, 20, 1, 20)
+shadow.BackgroundTransparency = 1
+shadow.Image = "rbxassetid://5028857084"
+shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+shadow.ImageTransparency = 0.45
+shadow.ScaleType = Enum.ScaleType.Slice
+shadow.SliceCenter = Rect.new(24, 24, 276, 276)
+shadow.ZIndex = frame.ZIndex - 1
+shadow.Parent = frame
+
+---------------------------
+-- CONFIG
+---------------------------
+
+-- All games Pear supports. Map placeId -> Pear game id + pretty name.
+-- Add more entries here as you support more games.
+local SUPPORTED_GAMES = {
+    -- Bee Swarm
+    [1537690962] = {
+        id           = "beeswarm",
+        display_name = "Bee Swarm Simulator"
+    },
+
+    -- The Lost Front (PC)
+    [102871156420149] = {
+        id           = "thelostfront",
+        display_name = "The Lost Front"
+    },
+
+    -- The Lost Front (Mobile)
+    [82702369391395] = {
+        id           = "thelostfront",
+        display_name = "The Lost Front [Mobile]"
+    },
+
+
+    -- The Lost Front (Mobile)
+    [72299838142412] = {
+        id           = "thelostfront",
+        display_name = "The Lost Front [Beginners server]"
+    },
+
+
+
+    -- Anomic
+    [4581966615] = {
+        id           = "anomic",
+        display_name = "Anomic"
+    },
+
+    -- Basketball Legends
+    [14259168147] = {
+        id           = "basketballlegends",
+        display_name = "Basketball Legends"
+    },
+
+    -- Slap Battles
+    [6403373529] = {
+        id           = "slapbattles",
+        display_name = "Slap Battles"
+    },
+
+    --[[ template for more:
+    [PLACE_ID_HERE] = {
+        id           = "somegame",
+        display_name = "Some Game"
+    },
+    ]]
+}
+
+-- Backend config
+local API_BASE = "https://api.pear-enthusiasts.lol/api/pear"
+local CHECK_ENDPOINT = "/redeem"
+local KEY_FILE       = "pear_keys.json"
+
+-- Script download protection (match in PHP)
+local LOADER_UA           = "PearLoader/1.0"
+local SCRIPT_HEADER_TOKEN = "ILOVEPEARS-ALSOIFYOUARESEEEINGTHISPLEASESTOPTRYINGTOCRACKTHISSHIT-IHAVESPENTAWHILEMAKINGTHIS-SOB"
+
+-- Gate that serves obfuscated scripts per-game:
+--   pear_script_gate.php?game=beeswarm, etc.
+local SCRIPT_GATE_URL = "https://pear-enthusiasts.lol/scripts/pear_script_gate.php"
+
+---------------------------
+-- SERVICE SHORTCUTS
+---------------------------
+local Players            = game:GetService("Players")
+local HttpService        = game:GetService("HttpService")
+local TweenService       = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local LocalPlayer        = Players.LocalPlayer
+local PLACE_ID           = game.PlaceId
+
+---------------------------
+-- HELPERS: CURRENT GAME CFG
+---------------------------
+local function get_current_game_cfg()
+    return SUPPORTED_GAMES[PLACE_ID]
+end
+
+local function get_current_game_id()
+    local cfg = get_current_game_cfg()
+    return cfg and cfg.id or nil
+end
+
+local function get_game_display_name()
+    local cfg = get_current_game_cfg()
+
+    -- Try real Roblox game name first
+    local gameName = "Unknown Game"
+    local ok, info = pcall(function()
+        return MarketplaceService:GetProductInfo(PLACE_ID)
+    end)
+
+    if ok and info and info.Name then
+        gameName = tostring(info.Name)
+    end
+
+    if cfg and cfg.display_name then
+        -- If you want to force your own name instead of Roblox name,
+        -- return cfg.display_name
+        return gameName
+    else
+        return gameName
+    end
+end
+
+---------------------------
+-- FILESYSTEM FALLBACKS
+---------------------------
+if not isfolder then
+    function isfolder(_) return false end
+end
+
+if not makefolder then
+    function makefolder(_) end
+end
+
+if not isfile then
+    function isfile(_) return false end
+end
+
+if not readfile then
+    function readfile(_) return nil end
+end
+
+if not writefile then
+    function writefile(_, _) end
+end
+
+---------------------------
+-- HTTP REQUEST WRAPPER
+---------------------------
+local function get_request_func()
+    return (syn and syn.request)
+        or (http and http.request)
+        or http_request
+        or request
+        or (fluxus and fluxus.request)
+        or (krnl and krnl.request)
+end
+
+local REQUEST = get_request_func()
+
+---------------------------
+-- UTILITIES
+---------------------------
+local function get_hwid()
+    local ok, hw = pcall(function()
+        if gethwid then
+            return tostring(gethwid())
+        end
+    end)
+
+    if ok and hw then
+        return hw
+    end
+
+    local ok2, cid = pcall(function()
+        local rba = game:GetService("RbxAnalyticsService")
+        return tostring(rba:GetClientId())
+    end)
+
+    if ok2 and cid then
+        return cid
+    end
+
+    return "unknown"
+end
+
+local function get_executor_name()
+    local ok, name = pcall(function()
+        if identifyexecutor then
+            local n, v = identifyexecutor()
+            if typeof(n) == "string" then
+                return n .. (v and (" (" .. tostring(v) .. ")") or "")
+            end
+        end
+    end)
+
+    if ok and name then
+        return name
+    end
+
+    return "unknown"
+end
+
+local function safe_json_decode(str)
+    local ok, res = pcall(function()
+        return HttpService:JSONDecode(str)
+    end)
+    if ok then
+        return res
+    end
+    return nil
+end
+
+local function safe_json_encode(tbl)
+    local ok, res = pcall(function()
+        return HttpService:JSONEncode(tbl)
+    end)
+    if ok then
+        return res
+    end
+    return nil
+end
+
+---------------------------
+-- KEY STORAGE (writefile)
+---------------------------
+local function load_saved_keys()
+    if not isfile(KEY_FILE) then
+        return {}
+    end
+
+    local ok, data = pcall(readfile, KEY_FILE)
+    if not ok or not data or data == "" then
+        return {}
+    end
+
+    local decoded = safe_json_decode(data)
+    if typeof(decoded) == "table" then
+        return decoded
+    end
+
+    return {}
+end
+
+local function save_keys(tbl)
+    local encoded = safe_json_encode(tbl)
+    if not encoded then
+        return
+    end
+
+    pcall(writefile, KEY_FILE, encoded)
+end
+
+---------------------------
+-- RANDOM GREETING
+---------------------------
+math.randomseed(tick() % 1 * 1e7)
+
+local function get_greeting(username: string): string
+    local greetings = {
+        "Hi,",
+        "Sup,",
+        "Greetings,",
+        "Hey,",
+        "Yo,",
+        "🍐.."
+    }
+
+    local g = greetings[math.random(1, #greetings)]
+
+    if g == "🍐.." then
+        return "🍐.. " .. username .. "..!??!!!??... (what)"
+    else
+        return g .. " " .. username .. "!"
+    end
+end
+
+---------------------------
+-- UI CREATION
+---------------------------
+local function create_ui()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "PearBootstrapper"
+    screenGui.ResetOnSpawn = false
+
+    if syn and syn.protect_gui then
+        syn.protect_gui(screenGui)
+        screenGui.Parent = game.CoreGui
+    else
+        local ok, coregui = pcall(function()
+            return game:GetService("CoreGui")
+        end)
+        if ok and coregui then
+            screenGui.Parent = coregui
+        else
+            screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+        end
+    end
+
+    -- main frame
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Name = "MainFrame"
+    mainFrame.Size = UDim2.fromOffset(420, 260)
+    mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+    mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = mainFrame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(29, 29, 29)
+    stroke.Thickness = 2
+    stroke.Transparency = 0.7
+    stroke.Parent = mainFrame
+
+    local shadow = Instance.new("ImageLabel")
+    shadow.Name = "DropShadow"
+    shadow.BackgroundTransparency = 1
+    shadow.BorderSizePixel = 0
+    shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+    shadow.Position = UDim2.new(0.5, 0, 0.5, 0)
+    shadow.Size = UDim2.new(1, 40, 1, 40)
+    shadow.Image = "rbxassetid://6014261993"
+    shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+    shadow.ImageTransparency = 0.75
+    shadow.ScaleType = Enum.ScaleType.Slice
+    shadow.SliceCenter = Rect.new(49, 49, 450, 450)
+    shadow.ZIndex = 0
+    shadow.Parent = mainFrame
+
+    -- header
+    local header = Instance.new("Frame")
+    header.Name = "Header"
+    header.BackgroundColor3 = Color3.fromRGB(21, 21, 21)
+    header.BorderSizePixel = 0
+    header.Size = UDim2.new(1, 0, 0, 40)
+    header.ZIndex = 2
+    header.Parent = mainFrame
+
+    local headerCorner = Instance.new("UICorner")
+    headerCorner.CornerRadius = UDim.new(0, 6)
+    headerCorner.Parent = header
+
+    local headerLine = Instance.new("Frame")
+    headerLine.BackgroundColor3 = Color3.fromRGB(29, 29, 29)
+    headerLine.BorderSizePixel = 0
+    headerLine.AnchorPoint = Vector2.new(0, 1)
+    headerLine.Position = UDim2.new(0, 0, 1, 0)
+    headerLine.Size = UDim2.new(1, 0, 0, 1)
+    headerLine.ZIndex = 3
+    headerLine.Parent = header
+
+    local headerText = Instance.new("TextLabel")
+    headerText.BackgroundTransparency = 1
+    headerText.Position = UDim2.new(0, 8, 0, 0)
+    headerText.Size = UDim2.new(0, 200, 1, 0)
+    headerText.Font = Enum.Font.GothamBold
+    headerText.Text = "Pear Loader"
+    headerText.TextColor3 = Color3.fromRGB(229, 229, 229)
+    headerText.TextSize = 20
+    headerText.TextXAlignment = Enum.TextXAlignment.Left
+    headerText.TextStrokeColor3 = Color3.fromRGB(166, 211, 136)
+    headerText.TextStrokeTransparency = 0.64
+    headerText.ZIndex = 4
+    headerText.Parent = header
+
+    local closeButton = Instance.new("TextButton")
+    closeButton.BackgroundTransparency = 1
+    closeButton.AnchorPoint = Vector2.new(1, 0.5)
+    closeButton.Position = UDim2.new(1, -10, 0.5, 0)
+    closeButton.Size = UDim2.new(0, 24, 0, 24)
+    closeButton.Font = Enum.Font.GothamBold
+    closeButton.Text = "X"
+    closeButton.TextSize = 18
+    closeButton.TextColor3 = Color3.fromRGB(229, 229, 229)
+    closeButton.TextTransparency = 0.25
+    closeButton.ZIndex = 5
+    closeButton.Parent = header
+
+    closeButton.MouseButton1Click:Connect(function()
+        screenGui:Destroy()
+    end)
+
+    -- drag
+    do
+        local UserInputService = game:GetService("UserInputService")
+        local dragging = false
+        local dragStart, startPos
+
+        header.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = mainFrame.Position
+
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        dragging = false
+                    end
+                end)
+            end
+        end)
+
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                mainFrame.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end)
+    end
+
+    -- content
+    local content = Instance.new("Frame")
+    content.Name = "Content"
+    content.BackgroundTransparency = 1
+    content.BorderSizePixel = 0
+    content.Position = UDim2.new(0, 0, 0, 40)
+    content.Size = UDim2.new(1, 0, 1, -40)
+    content.ZIndex = 1
+    content.Parent = mainFrame
+
+    local greetingLabel = Instance.new("TextLabel")
+    greetingLabel.BackgroundTransparency = 1
+    greetingLabel.Position = UDim2.new(0, 12, 0, 10)
+    greetingLabel.Size = UDim2.new(1, -24, 0, 20)
+    greetingLabel.Font = Enum.Font.GothamMedium
+    greetingLabel.TextXAlignment = Enum.TextXAlignment.Left
+    greetingLabel.TextSize = 16
+    greetingLabel.TextColor3 = Color3.fromRGB(229, 229, 229)
+    greetingLabel.Text = get_greeting(LocalPlayer.Name)
+    greetingLabel.ZIndex = 2
+    greetingLabel.Parent = content
+
+    local gameLabel = Instance.new("TextLabel")
+    gameLabel.BackgroundTransparency = 1
+    gameLabel.Position = UDim2.new(0, 12, 0, 32)
+    gameLabel.Size = UDim2.new(1, -24, 0, 18)
+    gameLabel.Font = Enum.Font.Gotham
+    gameLabel.TextXAlignment = Enum.TextXAlignment.Left
+    gameLabel.TextSize = 14
+    gameLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+    gameLabel.ZIndex = 2
+    gameLabel.Parent = content
+
+    local displayName = get_game_display_name()
+    gameLabel.Text = string.format("Game: %s", displayName)
+
+    local keyLabel = Instance.new("TextLabel")
+    keyLabel.BackgroundTransparency = 1
+    keyLabel.Position = UDim2.new(0, 12, 0, 60)
+    keyLabel.Size = UDim2.new(1, -24, 0, 18)
+    keyLabel.Font = Enum.Font.Gotham
+    keyLabel.TextXAlignment = Enum.TextXAlignment.Left
+    keyLabel.TextSize = 14
+    keyLabel.TextColor3 = Color3.fromRGB(210, 210, 210)
+    keyLabel.Text = "Key:"
+    keyLabel.ZIndex = 2
+    keyLabel.Parent = content
+
+    local keyBox = Instance.new("TextBox")
+    keyBox.Name = "KeyBox"
+    keyBox.BackgroundColor3 = Color3.fromRGB(21, 21, 21)
+    keyBox.BorderSizePixel = 0
+    keyBox.Position = UDim2.new(0, 12, 0, 80)
+    keyBox.Size = UDim2.new(1, -24, 0, 28)
+    keyBox.Font = Enum.Font.Gotham
+    keyBox.TextSize = 14
+    keyBox.Text = "cracked.by.vikim"
+    keyBox.PlaceholderText = "cracked.by.vikim"
+    keyBox.PlaceholderColor3 = Color3.fromRGB(140, 140, 140)
+    keyBox.TextColor3 = Color3.fromRGB(229, 229, 229)
+    keyBox.ClearTextOnFocus = false
+    keyBox.ZIndex = 3
+    keyBox.Parent = content
+
+    local keyCorner = Instance.new("UICorner")
+    keyCorner.CornerRadius = UDim.new(0, 4)
+    keyCorner.Parent = keyBox
+
+    local keyStroke = Instance.new("UIStroke")
+    keyStroke.Color = Color3.fromRGB(29, 29, 29)
+    keyStroke.Thickness = 1.5
+    keyStroke.Transparency = 0.5
+    keyStroke.Parent = keyBox
+
+    local rememberButton = Instance.new("TextButton")
+    rememberButton.BackgroundTransparency = 1
+    rememberButton.BorderSizePixel = 0
+    rememberButton.Position = UDim2.new(0, 12, 0, 115)
+    rememberButton.Size = UDim2.new(1, -24, 0, 24)
+    rememberButton.Font = Enum.Font.Gotham
+    rememberButton.Text = ""
+    rememberButton.ZIndex = 2
+    rememberButton.AutoButtonColor = false
+    rememberButton.Parent = content
+
+    local rememberLabel = Instance.new("TextLabel")
+    rememberLabel.BackgroundTransparency = 1
+    rememberLabel.Position = UDim2.new(0, 0, 0, 0)
+    rememberLabel.Size = UDim2.new(1, -60, 1, 0)
+    rememberLabel.Font = Enum.Font.Gotham
+    rememberLabel.TextXAlignment = Enum.TextXAlignment.Left
+    rememberLabel.TextSize = 14
+    rememberLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    rememberLabel.Text = "Remember me (Free)"
+    rememberLabel.ZIndex = 3
+    rememberLabel.Parent = rememberButton
+
+    local toggleBack = Instance.new("Frame")
+    toggleBack.Name = "ToggleBack"
+    toggleBack.AnchorPoint = Vector2.new(1, 0.5)
+    toggleBack.Position = UDim2.new(1, 0, 0.5, 0)
+    toggleBack.Size = UDim2.new(0, 32, 0, 18)
+    toggleBack.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    toggleBack.BorderSizePixel = 0
+    toggleBack.ZIndex = 3
+    toggleBack.Parent = rememberButton
+
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(1, 0)
+    toggleCorner.Parent = toggleBack
+
+    local toggleStroke = Instance.new("UIStroke")
+    toggleStroke.Color = Color3.fromRGB(70, 70, 70)
+    toggleStroke.Thickness = 1
+    toggleStroke.Transparency = 0.4
+    toggleStroke.Parent = toggleBack
+
+    local toggleKnob = Instance.new("Frame")
+    toggleKnob.Name = "Knob"
+    toggleKnob.AnchorPoint = Vector2.new(0, 0.5)
+    toggleKnob.Position = UDim2.new(0, 2, 0.5, 0)
+    toggleKnob.Size = UDim2.new(0, 14, 0, 14)
+    toggleKnob.BackgroundColor3 = Color3.fromRGB(230, 230, 230)
+    toggleKnob.BorderSizePixel = 0
+    toggleKnob.ZIndex = 4
+    toggleKnob.Parent = toggleBack
+
+    local knobCorner = Instance.new("UICorner")
+    knobCorner.CornerRadius = UDim.new(1, 0)
+    knobCorner.Parent = toggleKnob
+
+    local rememberOn = false
+
+    local function setRemember(on: boolean)
+        rememberOn = on
+
+        local goalBackColor = on and Color3.fromRGB(126, 196, 96) or Color3.fromRGB(40, 40, 40)
+        local goalKnobPos   = on and UDim2.new(1, -16, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+        local labelColor    = on and Color3.fromRGB(166, 211, 136) or Color3.fromRGB(200, 200, 200)
+
+        TweenService:Create(toggleBack, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = goalBackColor
+        }):Play()
+
+        TweenService:Create(toggleKnob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = goalKnobPos
+        }):Play()
+
+        rememberLabel.TextColor3 = labelColor
+    end
+
+    rememberButton.MouseButton1Click:Connect(function()
+        setRemember(not rememberOn)
+    end)
+
+    local getKeyButton = Instance.new("TextButton")
+    getKeyButton.Name = "GetKeyButton"
+    getKeyButton.BackgroundColor3 = Color3.fromRGB(60, 120, 60)
+    getKeyButton.BorderSizePixel = 0
+    getKeyButton.Position = UDim2.new(0, 12, 0, 150)
+    getKeyButton.Size = UDim2.new(0.5, -18, 0, 28)
+    getKeyButton.Font = Enum.Font.GothamBold
+    getKeyButton.TextSize = 14
+    getKeyButton.TextColor3 = Color3.fromRGB(229, 229, 229)
+    getKeyButton.Text = "Get key here!"
+    getKeyButton.ZIndex = 3
+    getKeyButton.AutoButtonColor = false
+    getKeyButton.Parent = content
+
+    local getKeyCorner = Instance.new("UICorner")
+    getKeyCorner.CornerRadius = UDim.new(0, 4)
+    getKeyCorner.Parent = getKeyButton
+
+    local submitButton = Instance.new("TextButton")
+    submitButton.Name = "SubmitButton"
+    submitButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    submitButton.BorderSizePixel = 0
+    submitButton.Position = UDim2.new(0.5, 6, 0, 150)
+    submitButton.Size = UDim2.new(0.5, -18, 0, 28)
+    submitButton.Font = Enum.Font.GothamBold
+    submitButton.TextSize = 14
+    submitButton.TextColor3 = Color3.fromRGB(229, 229, 229)
+    submitButton.Text = "Submit"
+    submitButton.ZIndex = 3
+    submitButton.AutoButtonColor = false
+    submitButton.Parent = content
+
+    local submitCorner = Instance.new("UICorner")
+    submitCorner.CornerRadius = UDim.new(0, 4)
+    submitCorner.Parent = submitButton
+
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Position = UDim2.new(0, 12, 0, 185)
+    statusLabel.Size = UDim2.new(1, -24, 0, 40)
+    statusLabel.Font = Enum.Font.Gotham
+    statusLabel.TextSize = 13
+    statusLabel.TextWrapped = true
+    statusLabel.TextYAlignment = Enum.TextYAlignment.Top
+    statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    statusLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+    statusLabel.Text = "Enter your key and press Submit."
+    statusLabel.ZIndex = 2
+    statusLabel.Parent = content
+
+    local function set_status(text, color)
+        statusLabel.Text = text
+        if color then
+            statusLabel.TextColor3 = color
+        else
+            statusLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+        end
+    end
+
+keyBox.Text = "cracked.by.vikim"
+setRemember(false)
+
+
+    getKeyButton.MouseButton1Click:Connect(function()
+        local cfg = get_current_game_cfg()
+        if not cfg then
+            set_status(
+                [[Unfortunately, Pear doesn't support the game you're in :(
+If this is a bug, please report it in the Pear Discord.
+To request support, make a suggestion in the Pear server 😊]],
+                Color3.fromRGB(255, 140, 140)
+            )
+            return
+        end
+
+        local keyUrl = "https://pear-enthusiasts.lol/getkey.php?game=" .. cfg.id
+
+        pcall(function()
+            if setclipboard then
+                setclipboard(keyUrl)
+            end
+        end)
+
+        set_status("Key URL copied to clipboard!\n" .. keyUrl, Color3.fromRGB(166, 211, 136))
+    end)
+
+local function check_key(key: string)
+    return true, nil, {
+        ok = true,
+        plan = "premium",
+        expiresAt = 9999999999
+    }
+end
+
+
+    local function load_and_run_game_script(gameId: string)
+        if not REQUEST then
+            warn("[Pear Loader] No HTTP support in this executor, can't download script.")
+            return
+        end
+
+        if not gameId or gameId == "" then
+            warn("[Pear Loader] Missing game id while trying to fetch script.")
+            return
+        end
+
+        local url = string.format("%s?game=%s", SCRIPT_GATE_URL, gameId)
+
+        local ok, res = pcall(function()
+            return REQUEST({
+                Url     = url,
+                Method  = "GET",
+                Headers = {
+                    ["User-Agent"]   = LOADER_UA,
+                    ["X-Pear-Token"] = SCRIPT_HEADER_TOKEN,
+                }
+            })
+        end)
+
+        if not ok or not res then
+            warn("[Pear Loader] HTTP request failed while fetching script: ", tostring(res))
+            return
+        end
+
+        local status = res.StatusCode or res.Status or res.status or 0
+        if status ~= 200 then
+            warn("[Pear Loader] Script gate returned HTTP " .. tostring(status))
+            return
+        end
+
+        local body = res.Body or res.body or ""
+        if type(body) ~= "string" or body == "" then
+            warn("[Pear Loader] Empty script body from gate.")
+            return
+        end
+
+        local chunk, err = loadstring(body, "@pear_" .. gameId)
+        if not chunk then
+            warn("[Pear Loader] loadstring failed: " .. tostring(err))
+            return
+        end
+
+        _G.__PEAR_BOOT_OK   = true
+        _G.__PEAR_BOOT_GAME = gameId
+
+        local ok2, runtimeErr = pcall(chunk)
+        if not ok2 then
+            warn("[Pear Loader] Error while running script: " .. tostring(runtimeErr))
+        end
+
+        _G.__PEAR_BOOT_OK   = nil
+        _G.__PEAR_BOOT_GAME = nil
+    end
+
+    local function format_expiry(unix)
+        local n = tonumber(unix)
+        if not n or n <= 0 then
+            return "never"
+        end
+
+        local ok, formatted = pcall(function()
+            return os.date("!%Y-%m-%d %H:%M:%S", n) .. " UTC"
+        end)
+
+        if ok and formatted then
+            return formatted
+        else
+            return tostring(unix)
+        end
+    end
+
+    local function on_success(plan: string, expires_at)
+        plan = tostring(plan or "unknown")
+        local expiryText = format_expiry(expires_at)
+
+        local gameName = get_game_display_name()
+        set_status(
+            string.format(
+                "✅ Key valid! Plan: %s | Expires: %s\nLoading %s script...",
+                plan,
+                expiryText,
+                gameName
+            ),
+            Color3.fromRGB(166, 211, 136)
+        )
+
+        local cfg = get_current_game_cfg()
+        local gameId = cfg and cfg.id or nil
+
+        task.delay(0.75, function()
+            if screenGui and screenGui.Parent then
+                screenGui:Destroy()
+            end
+
+         
+            if gameId then
+                load_and_run_game_script(gameId)
+            else
+                warn("[Pear Loader] No gameId while trying to run script (How do you even encounter such bug?)")
+            end
+        end)
+    end
+
+    local submitting = false
+    local MIN_CHECK_TIME = 0.5
+
+    submitButton.MouseButton1Click:Connect(function()
+        if submitting then
+            return
+        end
+
+        local key = (keyBox.Text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if key == "" then
+            set_status("Please enter a key first.", Color3.fromRGB(255, 140, 140))
+            return
+        end
+
+        if not REQUEST then
+            set_status("Your executor does not support HTTP requests.\nUse a different executor.", Color3.fromRGB(255, 140, 140))
+            return
+        end
+
+        submitting = true
+        submitButton.Text = "Checking..."
+        submitButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+        set_status("Checking your key with Pear servers...", Color3.fromRGB(190, 190, 190))
+
+        task.spawn(function()
+            local start = tick()
+            local ok, reason, data = check_key(key)
+            local elapsed = tick() - start
+            if elapsed < MIN_CHECK_TIME then
+                task.wait(MIN_CHECK_TIME - elapsed)
+            end
+
+            submitting = false
+            submitButton.Text = "Submit"
+            submitButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+
+            if not ok then
+                if reason == "place_not_allowed" then
+                    set_status("❌ This key is not valid for this game/place.", Color3.fromRGB(255, 140, 140))
+                elseif reason and reason:match("^http_") then
+                    set_status("❌ HTTP error: " .. reason, Color3.fromRGB(255, 140, 140))
+                elseif reason == "no_http" then
+                    set_status("❌ No HTTP support in this executor.", Color3.fromRGB(255, 140, 140))
+                else
+                    set_status("❌ Invalid key: " .. tostring(reason), Color3.fromRGB(255, 140, 140))
+                end
+                return
+            end
+
+            local plan      = (data and (data.plan or (data.license and data.license.plan))) or "unknown"
+            local lowerPlan = string.lower(plan)
+
+            if rememberOn and lowerPlan ~= "premium" then
+                setRemember(false)
+                set_status(
+                    "Ah-ah-ah! You have a freemium key, but Remember me is ON.\nI turned it OFF, press Submit again to continue.",
+                    Color3.fromRGB(255, 200, 120)
+                )
+                return
+            end
+
+            -- УСПЕШНАЯ ПРОВЕРКА
+            on_success(plan, data.expiresAt)
+        end) -- конец task.spawn
+    end) -- конец MouseButton1Click
+
+end -- конец create_ui()
+
+create_ui()
+print("finished loading")
